@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from podframe import bilibili, segmenter, storage
+from podframe import bilibili, prompt_generator, segmenter, storage
 from podframe.schema import ImagePrompt, Result, Segment, TranscriptItem, Video
 from podframe.subtitle import SubtitleNotFoundError, normalize_subtitle
 
@@ -105,3 +105,82 @@ def test_write_result_json(tmp_path: Path) -> None:
     storage.write_result_json(result, path)
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["video"]["bvid"] == "BV1234567890"
+
+
+# --- Semantic segmentation: validation ---
+
+
+def test_validate_semantic_segments_ok() -> None:
+    raw = [
+        {"start": 0.0, "end": 90.0, "chapter": "竞争与逃逸"},
+        {"start": 90.0, "end": 210.0, "chapter": "Pre-train 没有到头"},
+        {"start": 210.0, "end": 300.0, "chapter": "Coding 的爆发"},
+    ]
+    out = prompt_generator.validate_semantic_segments(raw, video_duration=300.0)
+    assert [o["chapter"] for o in out] == [
+        "竞争与逃逸",
+        "Pre-train 没有到头",
+        "Coding 的爆发",
+    ]
+
+
+def test_validate_semantic_segments_rejects_too_few() -> None:
+    with pytest.raises(prompt_generator.LLMGenerationError):
+        prompt_generator.validate_semantic_segments(
+            [{"start": 0.0, "end": 10.0, "chapter": "x"}],
+            video_duration=300.0,
+            min_segments=3,
+        )
+
+
+def test_validate_semantic_segments_rejects_overlap() -> None:
+    with pytest.raises(prompt_generator.LLMGenerationError):
+        prompt_generator.validate_semantic_segments(
+            [
+                {"start": 0.0, "end": 50.0, "chapter": "a"},
+                {"start": 40.0, "end": 90.0, "chapter": "b"},
+                {"start": 90.0, "end": 150.0, "chapter": "c"},
+            ],
+            video_duration=300.0,
+        )
+
+
+def test_validate_semantic_segments_rejects_out_of_range() -> None:
+    with pytest.raises(prompt_generator.LLMGenerationError):
+        prompt_generator.validate_semantic_segments(
+            [
+                {"start": 0.0, "end": 90.0, "chapter": "a"},
+                {"start": 90.0, "end": 9999.0, "chapter": "b"},
+                {"start": 9999.0, "end": 10000.0, "chapter": "c"},
+            ],
+            video_duration=300.0,
+        )
+
+
+# --- build_prompt now embeds chapter ---
+
+
+def test_build_prompt_includes_chapter_when_set() -> None:
+    seg = Segment(
+        id="seg_001",
+        start=0.0,
+        end=90.0,
+        transcript="x",
+        bilibili_jump_url="https://www.bilibili.com/video/BV1234567890?t=0",
+        chapter="竞争与逃逸",
+    )
+    prompt = prompt_generator.build_prompt(_video(), seg)
+    assert "竞争与逃逸" in prompt
+    assert "Segment chapter (central idea, from semantic segmentation):" in prompt
+
+
+def test_build_prompt_handles_missing_chapter() -> None:
+    seg = Segment(
+        id="seg_001",
+        start=0.0,
+        end=90.0,
+        transcript="x",
+        bilibili_jump_url="https://www.bilibili.com/video/BV1234567890?t=0",
+    )
+    prompt = prompt_generator.build_prompt(_video(), seg)
+    assert "Segment chapter: (not provided)" in prompt

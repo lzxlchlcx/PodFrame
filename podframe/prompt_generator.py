@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 import os
 
-from podframe.schema import ImagePrompt, Segment, Video
+from podframe import segmenter
+from podframe.schema import ImagePrompt, Segment, TranscriptItem, Video
 
 
 class LLMGenerationError(RuntimeError):
@@ -69,6 +70,11 @@ def parse_image_prompt(payload: object) -> ImagePrompt:
 
 def build_prompt(video: Video, segment: Segment) -> str:
     """Return the prompt used to request structured JSON for one segment."""
+    chapter_line = (
+        f"Segment chapter (central idea, from semantic segmentation): {segment.chapter}\n"
+        if segment.chapter
+        else "Segment chapter: (not provided)\n"
+    )
     return (
         "You are generating content for a local knowledge board built from one Bilibili interview video.\n"
         "Return JSON only.\n"
@@ -91,6 +97,7 @@ def build_prompt(video: Video, segment: Segment) -> str:
         f"Segment id: {segment.id}\n"
         f"Segment start seconds: {segment.start}\n"
         f"Segment end seconds: {segment.end}\n"
+        f"{chapter_line}"
         f"Segment transcript:\n{segment.transcript}\n"
         "Use Chinese for title, summary, and keywords. Keep image_prompt in English.\n"
         "Do not include any text outside the JSON object.\n"
@@ -182,12 +189,47 @@ _SEGMENT_TOOL = {
 }
 
 
+_SEMANTIC_SEGMENTS_TOOL = {
+    "name": "emit_semantic_segments",
+    "description": "Emit the LLM-generated semantic segmentation of a video transcript.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "segments": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "start": {"type": "number", "description": "start time in seconds, inclusive"},
+                        "end": {"type": "number", "description": "end time in seconds, exclusive"},
+                        "chapter": {"type": "string", "description": "central idea of this segment, 5-15 Chinese characters"},
+                    },
+                    "required": ["start", "end", "chapter"],
+                },
+            }
+        },
+        "required": ["segments"],
+    },
+}
+
+
 def _messages_create_tooled(client, model: str, prompt: str):
     return client.messages.create(
         model=model,
         max_tokens=2000,
         tools=[_SEGMENT_TOOL],
         tool_choice={"type": "tool", "name": _SEGMENT_TOOL["name"]},
+        messages=[{"role": "user", "content": prompt}],
+    )
+
+
+def _messages_create_tooled_semantic(client, model: str, prompt: str):
+    return client.messages.create(
+        model=model,
+        max_tokens=4000,
+        tools=[_SEMANTIC_SEGMENTS_TOOL],
+        tool_choice={"type": "tool", "name": _SEMANTIC_SEGMENTS_TOOL["name"]},
         messages=[{"role": "user", "content": prompt}],
     )
 
@@ -226,3 +268,194 @@ def _extract_text(response) -> str:
         if getattr(block, "type", None) == "text":
             return block.text
     raise LLMGenerationError("LLM response contained no text content block")
+
+
+# ---------------------------------------------------------------------------
+# Semantic segmentation: LLM-driven, with fixed-window fallback at caller level
+# ---------------------------------------------------------------------------
+
+
+def build_semantic_segmentation_prompt(video: Video, transcript: list[TranscriptItem]) -> str:
+    """Build the prompt asking the LLM to segment the entire transcript."""
+    numbered = "\n".join(
+        f"[#{i:04d} {item.start:.2f}-{item.end:.2f}] {item.text}"
+        for i, item in enumerate(transcript)
+    )
+    return (
+        "You are segmenting a long Bilibili interview transcript into semantic chapters for a "
+        "visual knowledge board.\n"
+        "Return JSON only, using the emit_semantic_segments tool.\n"
+        f"Video title: {video.title}\n"
+        f"Video duration: {video.duration:.1f} seconds\n"
+        f"Transcript items: {len(transcript)}\n"
+        "Target: roughly 8 to 20 segments (fewer is fine for short videos, "
+        "more is fine for long ones; never produce fewer than 3 segments when the "
+        "transcript has more than 60 items).\n\n"
+        "Numbered transcript (one item per line, [index start-end] prefix):\n"
+        f"{numbered}\n\n"
+        "Rules:\n"
+        "- segments must be sorted by start and non-overlapping (end[i] <= start[i+1])\n"
+        "- 0 <= start < end <= video.duration\n"
+        "- Prefer boundaries at natural topic shifts; allow up to ~3s slack around item boundaries\n"
+        "- 'chapter' = a short Chinese phrase (5-15 chars) naming the central idea\n"
+    )
+
+
+def _call_openai_semantic(prompt: str) -> object:
+    from openai import OpenAI
+
+    client = OpenAI()
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    response = client.chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.2,
+    )
+    return _parse_json(response.choices[0].message.content)
+
+
+def _call_anthropic_semantic(prompt: str) -> object:
+    import anthropic
+
+    client = anthropic.Anthropic()
+    model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+    return _call_with_retry(
+        lambda: _messages_create_tooled_semantic(client, model, prompt), attempts=3
+    )
+
+
+def _call_minimax_semantic(prompt: str) -> object:
+    import anthropic
+    import httpx
+
+    client = anthropic.Anthropic(
+        api_key=os.getenv("MINIMAX_API_KEY"),
+        base_url=os.getenv("MINIMAX_BASE_URL", "https://api.minimaxi.com/anthropic"),
+        http_client=httpx.Client(proxy=None, trust_env=False, timeout=60.0),
+    )
+    model = os.getenv("MINIMAX_MODEL", "MiniMax-M3")
+    return _call_with_retry(
+        lambda: _messages_create_tooled_semantic(client, model, prompt), attempts=3
+    )
+
+
+def validate_semantic_segments(
+    raw: list[dict],
+    video_duration: float,
+    *,
+    min_segments: int = 3,
+    eps: float = 0.5,
+) -> list[dict]:
+    """Validate a list of LLM-returned {start,end,chapter} dicts.
+
+    Returns the list sorted by start with timestamps clamped to [0, duration].
+    Raises LLMGenerationError on any structural problem.
+    """
+    if len(raw) < min_segments:
+        raise LLMGenerationError(
+            f"Too few segments from LLM: {len(raw)} < {min_segments}"
+        )
+
+    normalized: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise LLMGenerationError("Semantic segment item is not an object")
+        try:
+            start = float(item["start"])
+            end = float(item["end"])
+            chapter = str(item["chapter"]).strip()
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LLMGenerationError(
+                f"Semantic segment missing/invalid start/end/chapter: {exc}"
+            ) from exc
+        if end - start <= 0:
+            raise LLMGenerationError(
+                f"Empty or inverted semantic segment: start={start}, end={end}"
+            )
+        if start < -eps or end > video_duration + eps:
+            raise LLMGenerationError(
+                f"Semantic segment out of range: start={start}, end={end}, "
+                f"duration={video_duration}"
+            )
+        normalized.append(
+            {
+                "start": max(0.0, start),
+                "end": min(video_duration, end),
+                "chapter": chapter,
+            }
+        )
+
+    normalized.sort(key=lambda x: x["start"])
+    for i in range(len(normalized) - 1):
+        if normalized[i]["end"] - normalized[i + 1]["start"] > eps:
+            raise LLMGenerationError(
+                f"Semantic segments overlap or out of order: "
+                f"{normalized[i]['start']}-{normalized[i]['end']} vs "
+                f"{normalized[i + 1]['start']}-{normalized[i + 1]['end']}"
+            )
+    return normalized
+
+
+def _transcript_for_window(
+    transcript: list[TranscriptItem], start: float, end: float
+) -> list[TranscriptItem]:
+    """Return transcript items that overlap the [start, end) window."""
+    return [item for item in transcript if item.end > start and item.start < end]
+
+
+def _materialize_segment(
+    video: Video,
+    item: dict,
+    index: int,
+    transcript: list[TranscriptItem],
+) -> Segment:
+    """Build a Segment from a validated {start,end,chapter} dict."""
+    start, end = item["start"], item["end"]
+    window_texts = [t.text for t in _transcript_for_window(transcript, start, end)]
+    return Segment(
+        id=f"seg_{index:03d}",
+        start=round(start, 3),
+        end=round(end, 3),
+        transcript="".join(window_texts),
+        bilibili_jump_url=segmenter.build_bilibili_jump_url(video, start),
+        chapter=item["chapter"],
+    )
+
+
+def generate_semantic_segments(
+    video: Video,
+    transcript: list[TranscriptItem],
+    provider: str = "openai",
+    *,
+    min_segments: int = 3,
+) -> list[Segment]:
+    """Call the LLM to produce semantically meaningful segments.
+
+    Raises LLMGenerationError on parse failure, empty list, or invalid timestamps.
+    The caller (pipeline.split_with_fallback) catches this and falls back to
+    segmenter.split_transcript.
+    """
+    prompt = build_semantic_segmentation_prompt(video, transcript)
+    if provider == "openai":
+        payload = _call_openai_semantic(prompt)
+    elif provider == "anthropic":
+        payload = _call_anthropic_semantic(prompt)
+    elif provider == "minimax":
+        payload = _call_minimax_semantic(prompt)
+    else:
+        raise LLMGenerationError(f"Unsupported LLM provider: {provider}")
+
+    if not isinstance(payload, dict):
+        raise LLMGenerationError("Semantic segmentation payload is not a JSON object")
+
+    raw = payload.get("segments")
+    if not isinstance(raw, list) or not raw:
+        raise LLMGenerationError("Semantic segmentation returned no segments")
+
+    items = validate_semantic_segments(
+        raw, video.duration, min_segments=min_segments
+    )
+    return [
+        _materialize_segment(video, item, i + 1, transcript)
+        for i, item in enumerate(items)
+    ]

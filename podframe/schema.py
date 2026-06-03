@@ -41,6 +41,7 @@ class Segment(BaseModel):
     frame: str = ""
     image_prompt: ImagePrompt | None = None
     bilibili_jump_url: str
+    chapter: str = ""
 
 
 class Result(BaseModel):
