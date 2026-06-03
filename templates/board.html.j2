@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>{{ result.video.title }}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; padding: 24px; background: #f5f6f8; color: #1f2329; }
+    header { margin-bottom: 24px; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    .meta { color: #646a73; font-size: 14px; margin: 0; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: #fff; border: 1px solid #dee0e3; border-radius: 12px; overflow: hidden; }
+    .card img { width: 100%; display: block; }
+    .card-body { padding: 16px; }
+    .segment-title { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+    .timestamp { display: inline-block; margin-bottom: 12px; color: #265/80; background: #f0f3ff; padding: 4px 8px; border-radius: 6px; text-decoration: none; font-size: 13px; }
+    .section-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #646a73; margin-bottom: 6px; }
+    .summary { margin: 0 0 12px; line-height: 1.6; }
+    .keywords { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+    .keywords li { background: #f2f3f5; border-radius: 999px; padding: 4px 10px; font-size: 12px; color: #1f2329; }
+    .prompt-box { background: #fafbfc; border: 1px dashed #dee0e3; border-radius: 8px; padding: 10px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>{{ result.video.title }}</h1>
+    <p class="meta">{{ result.video.bvid }} · {{ "%.1f"|format(result.video.duration) }}s</p>
+  </header>
+
+  <section class="cards">
+    {% for segment in result.segments %}
+    <article class="card">
+      {% if segment.frame %}
+      <img src="{{ segment.frame }}" alt="{{ segment.title }}">
+      {% endif %}
+      <div class="card-body">
+        <h2 class="segment-title">{{ segment.title }}</h2>
+        <a class="timestamp" href="{{ segment.bilibili_jump_url }}">{{ "%.1f"|format(segment.start) }}s - {{ "%.1f"|format(segment.end) }}s</a>
+        <p class="section-label">摘要</p>
+        <p class="summary">{{ segment.summary }}</p>
+        <p class="section-label">关键词</p>
+        <ul class="keywords">
+          {% for keyword in segment.keywords %}
+          <li>{{ keyword }}</li>
+          {% endfor %}
+        </ul>
+        {% if segment.image_prompt %}
+        <p class="section-label">绘图 Prompt</p>
+        <div class="prompt-box">{{ segment.image_prompt.prompt }}</div>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+</body>
+</html>

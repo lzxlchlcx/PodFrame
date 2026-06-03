@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Secrets / runtime artifacts
+SESSDATA=
+.env
+data/outputs/
+data/videos/
+*.mp4
+
+# Claude user-level state (not project code)
+.claude/
+
+# IDE
+.idea/
+.vscode/
+
+# Virtual environments
+.venv/
+venv/
