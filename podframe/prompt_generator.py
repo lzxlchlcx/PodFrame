@@ -30,6 +30,8 @@ def generate_one_segment_content(video: Video, segment: Segment, provider: str =
         payload = _call_anthropic(prompt)
     elif provider == "minimax":
         payload = _call_minimax(prompt)
+    elif provider == "deepseek":
+        payload = _call_deepseek(prompt)
     else:
         raise LLMGenerationError(f"Unsupported LLM provider: {provider}")
 
@@ -161,6 +163,23 @@ def _call_minimax(prompt: str) -> object:
     return _call_with_retry(lambda: _messages_create_tooled(client, model, prompt))
 
 
+def _call_deepseek(prompt: str) -> object:
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.getenv("DEEPSEEK_API_KEY"),
+        base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+    )
+    model = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash")
+    response = client.chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.2,
+    )
+    text = response.choices[0].message.content
+    return _parse_json(text)
+
+
 _SEGMENT_TOOL = {
     "name": "emit_segment",
     "description": "Emit a complete Segment content payload as a single tool call.",
@@ -288,9 +307,10 @@ def build_semantic_segmentation_prompt(video: Video, transcript: list[Transcript
         f"Video title: {video.title}\n"
         f"Video duration: {video.duration:.1f} seconds\n"
         f"Transcript items: {len(transcript)}\n"
-        "Target: roughly 8 to 20 segments (fewer is fine for short videos, "
-        "more is fine for long ones; never produce fewer than 3 segments when the "
-        "transcript has more than 60 items).\n\n"
+        "Target: up to 20 segments. Aim for the high end — every distinct topic, "
+        "subtopic, or major shift in the discussion should become its own segment. "
+        "Do not collapse multiple topics into one segment just to reduce the count. "
+        "Never produce fewer than 3 segments when the transcript has more than 60 items.\n\n"
         "Numbered transcript (one item per line, [index start-end] prefix):\n"
         f"{numbered}\n\n"
         "Rules:\n"
@@ -339,21 +359,43 @@ def _call_minimax_semantic(prompt: str) -> object:
     )
 
 
+def _call_deepseek_semantic(prompt: str) -> object:
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.getenv("DEEPSEEK_API_KEY"),
+        base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+    )
+    model = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash")
+    response = client.chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.2,
+    )
+    return _parse_json(response.choices[0].message.content)
+
+
 def validate_semantic_segments(
     raw: list[dict],
     video_duration: float,
     *,
     min_segments: int = 3,
+    max_segments: int = 20,
     eps: float = 0.5,
 ) -> list[dict]:
     """Validate a list of LLM-returned {start,end,chapter} dicts.
 
     Returns the list sorted by start with timestamps clamped to [0, duration].
-    Raises LLMGenerationError on any structural problem.
+    Raises LLMGenerationError on any structural problem, including too few or
+    too many segments.
     """
     if len(raw) < min_segments:
         raise LLMGenerationError(
             f"Too few segments from LLM: {len(raw)} < {min_segments}"
+        )
+    if len(raw) > max_segments:
+        raise LLMGenerationError(
+            f"Too many segments from LLM: {len(raw)} > {max_segments}"
         )
 
     normalized: list[dict] = []
@@ -428,6 +470,7 @@ def generate_semantic_segments(
     provider: str = "openai",
     *,
     min_segments: int = 3,
+    max_segments: int = 20,
 ) -> list[Segment]:
     """Call the LLM to produce semantically meaningful segments.
 
@@ -442,6 +485,8 @@ def generate_semantic_segments(
         payload = _call_anthropic_semantic(prompt)
     elif provider == "minimax":
         payload = _call_minimax_semantic(prompt)
+    elif provider == "deepseek":
+        payload = _call_deepseek_semantic(prompt)
     else:
         raise LLMGenerationError(f"Unsupported LLM provider: {provider}")
 
@@ -453,7 +498,7 @@ def generate_semantic_segments(
         raise LLMGenerationError("Semantic segmentation returned no segments")
 
     items = validate_semantic_segments(
-        raw, video.duration, min_segments=min_segments
+        raw, video.duration, min_segments=min_segments, max_segments=max_segments
     )
     return [
         _materialize_segment(video, item, i + 1, transcript)

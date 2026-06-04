@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from http.cookiejar import MozillaCookieJar
 from pathlib import Path
 
 from podframe.schema import TranscriptItem, Video
@@ -15,15 +16,28 @@ def fetch_official_subtitle(
     video: Video,
     raw_output_path: Path | None = None,
     cookies: str | None = None,
+    cookie_file: Path | None = None,
     browser: str | None = None,
 ) -> list[TranscriptItem]:
-    """Fetch official Bilibili subtitles and normalize them into TranscriptItem objects."""
+    """Fetch official Bilibili subtitles and normalize them into TranscriptItem objects.
+
+    Cookie resolution order (first non-None wins):
+      1. `cookies` (raw "name=value; ..." string)
+      2. `cookie_file` (Netscape-format cookie file)
+      3. `_get_browser_cookies(browser)` (Keychain / browser_cookie3 fallback)
+    """
     if not video.cid:
         raise SubtitleNotFoundError(
             "This video has no official subtitles. PodFrame v0.1 only supports Bilibili videos with official subtitles."
         )
 
-    cookie_str = cookies or _get_browser_cookies(browser)
+    if cookies:
+        cookie_str: str | None = cookies
+    elif cookie_file is not None:
+        cookie_str = _read_cookie_file(cookie_file)
+    else:
+        cookie_str = _get_browser_cookies(browser)
+
     headers = _build_headers(video.bvid, cookie_str)
     subtitle_url = _get_subtitle_url(video.bvid, video.cid, headers)
     raw_subtitle = _download_subtitle_json(subtitle_url, headers)
@@ -33,6 +47,63 @@ def fetch_official_subtitle(
         raw_output_path.write_text(json.dumps(raw_subtitle, ensure_ascii=False, indent=2), encoding="utf-8")
 
     return normalize_subtitle(raw_subtitle)
+
+
+def _read_cookie_file(path: Path) -> str | None:
+    """Read Bilibili cookies from a cookie file.
+
+    Accepts two formats:
+      - Netscape cookie file (MozillaCookieJar) — for backward compatibility
+        with files produced by yt-dlp or manual export.
+      - Simple "name=value; name2=value2" string written by PodFrame's own
+        _dump_cookies_to_file, optionally with `#` comment lines.
+
+    Returns a "name=value; name2=value2" string, or None if the file is missing,
+    unreadable, or contains no bilibili cookies.
+    """
+    if not path.exists():
+        return None
+    try:
+        content = path.read_text(encoding="utf-8")
+    except Exception:
+        return None
+
+    # Try Netscape first.
+    try:
+        jar = MozillaCookieJar(str(path))
+        jar.load(ignore_discard=True, ignore_expires=True)
+        parts = [f"{c.name}={c.value}" for c in jar if "bilibili" in (c.domain or "")]
+        if parts:
+            return "; ".join(parts)
+    except Exception:
+        pass
+
+    # Fall back to PodFrame's simple string format.
+    cookie_str = " ".join(
+        line.strip() for line in content.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ).strip().rstrip(";")
+    return cookie_str or None
+
+
+def _dump_cookies_to_file(cookie_file: Path, browser: str | None) -> bool:
+    """Refresh cookie_file by re-reading from the browser cookie store.
+
+    Returns True if cookies were written, False if the browser source yielded
+    nothing. Existing file content is left untouched on failure.
+    """
+    cookie_str = _get_browser_cookies(browser)
+    if not cookie_str:
+        return False
+    try:
+        cookie_file.parent.mkdir(parents=True, exist_ok=True)
+        cookie_file.write_text(
+            f"# PodFrame cookie dump\n# source: {browser or 'auto-detect'}\n{cookie_str}\n",
+            encoding="utf-8",
+        )
+    except Exception:
+        return False
+    return True
 
 
 def normalize_subtitle(raw_subtitle: object) -> list[TranscriptItem]:

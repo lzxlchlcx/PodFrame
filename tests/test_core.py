@@ -43,7 +43,7 @@ def test_schema_round_trip() -> None:
         image_prompt=image_prompt,
         bilibili_jump_url="https://www.bilibili.com/video/BV1234567890?t=0",
     )
-    result = Result(video=video, transcript=transcript, segments=[segment])
+    result = Result(video=video, segments=[segment])
 
     payload = json.loads(result.model_dump_json())
     assert payload["video"]["source"] == "bilibili"
@@ -100,7 +100,7 @@ def test_prepare_output_paths_creates_directories(tmp_path: Path) -> None:
 
 
 def test_write_result_json(tmp_path: Path) -> None:
-    result = Result(video=_video(), transcript=[], segments=[])
+    result = Result(video=_video(), segments=[])
     path = tmp_path / "result.json"
     storage.write_result_json(result, path)
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -154,6 +154,17 @@ def test_validate_semantic_segments_rejects_out_of_range() -> None:
                 {"start": 9999.0, "end": 10000.0, "chapter": "c"},
             ],
             video_duration=300.0,
+        )
+
+
+def test_validate_semantic_segments_rejects_too_many() -> None:
+    raw = [
+        {"start": float(i * 10), "end": float((i + 1) * 10), "chapter": f"c{i}"}
+        for i in range(25)
+    ]
+    with pytest.raises(prompt_generator.LLMGenerationError):
+        prompt_generator.validate_semantic_segments(
+            raw, video_duration=300.0, max_segments=20
         )
 
 

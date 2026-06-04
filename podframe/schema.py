@@ -46,5 +46,4 @@ class Segment(BaseModel):
 
 class Result(BaseModel):
     video: Video
-    transcript: list[TranscriptItem]
     segments: list[Segment]

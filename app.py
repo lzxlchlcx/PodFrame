@@ -14,7 +14,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--segment-seconds", type=int, default=90, help="Segment window size in seconds")
     parser.add_argument("--llm-provider", default="openai", help="LLM provider used for segment generation")
     parser.add_argument("--cookies", default=None, help="Bilibili cookie string for authenticated requests")
-    parser.add_argument("--browser", default=None, help="Browser to read cookies from (brave/chrome/edge/firefox/safari/chromium/opera/vivaldi)")
+    parser.add_argument("--cookie-file", default=Path("SESSDATA="), help="Netscape-format cookie file (default: ./SESSDATA=)")
+    parser.add_argument("--browser", default=None, help="Browser to read cookies from (brave/chrome/edge/firefox/safari/chromium/opera/vivaldi/doubao/zspace)")
+    parser.add_argument("--refresh-cookies", dest="refresh_cookies", action="store_true", default=True, help="Re-dump cookies from browser to --cookie-file before each run (default: on)")
+    parser.add_argument("--no-refresh-cookies", dest="refresh_cookies", action="store_false", help="Skip the pre-run cookie refresh")
     parser.add_argument("--quality", default="best", choices=["best", "low"], help="Video quality: 'best' for highest available, 'low' for minimum (saves bandwidth)")
     return parser.parse_args()
 
@@ -31,8 +34,10 @@ def main() -> int:
         segment_seconds=args.segment_seconds,
         llm_provider=args.llm_provider,
         cookies=args.cookies,
+        cookie_file=Path(args.cookie_file) if args.cookie_file else None,
         browser=args.browser,
         quality=args.quality,
+        refresh_cookies=args.refresh_cookies,
     )
 
     if args.from_cache:
@@ -44,12 +49,14 @@ def main() -> int:
     print("PodFrame v0.1 completed.")
     print(f"Video: {result.video.title}")
     print(f"BVID: {result.video.bvid}")
-    print(f"Transcript: {len(result.transcript)} items")
     print(f"Segments: {len(result.segments)}")
     print("Generated:")
     print(f"- {output_dir / 'result.json'}")
     print(f"- {output_dir / 'index.html'}")
     print(f"- {output_dir / 'frames'}")
+    print(f"- {output_dir / 'segments_plan.json'}")
+    print(f"- {output_dir / 'segments_content.json'}")
+    print(f"- {output_dir / 'raw' / 'transcript.json'}")
     return 0
 
 

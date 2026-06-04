@@ -32,7 +32,7 @@
     {% for segment in result.segments %}
     <article class="card">
       {% if segment.frame %}
-      <img src="{{ segment.frame }}" alt="{{ segment.title }}">
+      <img src="{{ frame_data_uri(segment.frame) }}" alt="{{ segment.title }}">
       {% endif %}
       <div class="card-body">
         <h2 class="segment-title">{{ segment.title }}</h2>

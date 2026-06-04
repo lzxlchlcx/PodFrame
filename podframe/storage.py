@@ -12,6 +12,8 @@ class OutputPaths:
         self.raw_dir = self.video_output_dir / "raw"
         self.result_json = self.video_output_dir / "result.json"
         self.index_html = self.video_output_dir / "index.html"
+        self.segments_plan_json = self.video_output_dir / "segments_plan.json"
+        self.segments_content_json = self.video_output_dir / "segments_content.json"
 
 
 def prepare_output_paths(output_root: Path, bvid: str) -> OutputPaths:
