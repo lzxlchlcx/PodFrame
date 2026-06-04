@@ -15,6 +15,7 @@ data/videos/
 
 # Claude user-level state (not project code)
 .claude/
+CLAUDE.md
 
 # IDE
 .idea/
@@ -23,3 +24,10 @@ data/videos/
 # Virtual environments
 .venv/
 venv/
+
+# openspec
+openspec/
+
+# data
+data/
+docs/

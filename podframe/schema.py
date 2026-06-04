@@ -30,16 +30,21 @@ class ImagePrompt(BaseModel):
     prompt: str
 
 
+class SegmentInsight(BaseModel):
+    concept: str
+    explanation: str
+    image_prompt: ImagePrompt
+
+
 class Segment(BaseModel):
     id: str
     start: float
     end: float
     title: str = ""
     summary: str = ""
-    keywords: list[str] = Field(default_factory=list)
     transcript: str
     frame: str = ""
-    image_prompt: ImagePrompt | None = None
+    insights: SegmentInsight | None = None
     bilibili_jump_url: str
     chapter: str = ""
 
@@ -47,3 +52,5 @@ class Segment(BaseModel):
 class Result(BaseModel):
     video: Video
     segments: list[Segment]
+    global_summary: str = ""
+    global_keywords: list[str] = Field(default_factory=list)

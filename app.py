@@ -1,7 +1,11 @@
 import argparse
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 from podframe.pipeline import PipelineConfig, run, run_from_cache
+
+load_dotenv()
 
 
 def parse_args() -> argparse.Namespace:

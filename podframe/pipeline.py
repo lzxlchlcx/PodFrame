@@ -25,7 +25,6 @@ class PipelineConfig:
         quality: str = "best",
         use_semantic: bool = True,
         min_segments: int = 3,
-        max_segments: int = 20,
         refresh_cookies: bool = True,
     ) -> None:
         self.output_dir = output_dir
@@ -38,7 +37,6 @@ class PipelineConfig:
         self.quality = quality
         self.use_semantic = use_semantic
         self.min_segments = min_segments
-        self.max_segments = max_segments
         self.refresh_cookies = refresh_cookies
 
 
@@ -94,9 +92,22 @@ def run(url: str, config: PipelineConfig | None = None) -> Result:
     video_path = downloader.download_video(video, config.videos_dir, cookies=config.cookies, quality=config.quality)
     segments = frame_extractor.extract_frames(video_path, segments, paths.frames_dir)
     segments = prompt_generator.generate_segment_content(video, segments, provider=config.llm_provider)
-    _write_segments_content(paths.segments_content_json, segments)
+    global_summary, global_keywords = prompt_generator.generate_global_summary(
+        video, segments, config.llm_provider
+    )
+    _write_segments_content(
+        paths.segments_content_json,
+        segments,
+        global_summary=global_summary,
+        global_keywords=global_keywords,
+    )
 
-    result = Result(video=video, segments=segments)
+    result = Result(
+        video=video,
+        segments=segments,
+        global_summary=global_summary,
+        global_keywords=global_keywords,
+    )
     storage.write_result_json(result, paths.result_json)
 
     template_path = Path("templates/board.html.j2")
@@ -129,9 +140,30 @@ def run_from_cache(bvid: str, config: PipelineConfig | None = None) -> Result:
         segments, paths.frames_dir, config.videos_dir / f"{bvid}.mp4"
     )
     segments = prompt_generator.generate_segment_content(video, segments, provider=config.llm_provider)
-    _write_segments_content(paths.segments_content_json, segments)
+    cached = _load_cached_global_summary(paths.segments_content_json)
+    if cached is None:
+        print(
+            "[podframe] no cached global summary found; calling LLM once to populate it.",
+            file=sys.stderr,
+        )
+        global_summary, global_keywords = prompt_generator.generate_global_summary(
+            video, segments, config.llm_provider
+        )
+    else:
+        global_summary, global_keywords = cached
+    _write_segments_content(
+        paths.segments_content_json,
+        segments,
+        global_summary=global_summary,
+        global_keywords=global_keywords,
+    )
 
-    result = Result(video=video, segments=segments)
+    result = Result(
+        video=video,
+        segments=segments,
+        global_summary=global_summary,
+        global_keywords=global_keywords,
+    )
     storage.write_result_json(result, paths.result_json)
 
     template_path = Path("templates/board.html.j2")
@@ -161,7 +193,6 @@ def split_with_fallback(
             transcript,
             provider=config.llm_provider,
             min_segments=config.min_segments,
-            max_segments=config.max_segments,
         ), "semantic"
     except prompt_generator.LLMGenerationError as exc:
         print(
@@ -197,31 +228,62 @@ def _write_segments_plan(path: Path, segments: list[Segment], source: str) -> No
     )
 
 
-def _write_segments_content(path: Path, segments: list[Segment]) -> None:
-    """Write stage 2's pure output: per-segment LLM-generated content."""
+def _write_segments_content(
+    path: Path,
+    segments: list[Segment],
+    *,
+    global_summary: str = "",
+    global_keywords: list[str] | None = None,
+) -> None:
+    """Write stage 2's pure output: global summary + per-segment LLM-generated content."""
     path.write_text(
         json.dumps(
             {
+                "summary": global_summary,
+                "keywords": list(global_keywords or []),
                 "segments": [
                     {
                         "id": seg.id,
                         "title": seg.title,
                         "summary": seg.summary,
-                        "keywords": seg.keywords,
-                        "image_prompt": (
-                            seg.image_prompt.model_dump()
-                            if seg.image_prompt is not None
-                            else None
+                        "insights": (
+                            seg.insights.model_dump() if seg.insights is not None else None
                         ),
                     }
                     for seg in segments
-                ]
+                ],
             },
             ensure_ascii=False,
             indent=2,
         ),
         encoding="utf-8",
     )
+
+
+def _load_cached_global_summary(path: Path) -> tuple[str, list[str]] | None:
+    """Carry forward the top-level summary/keywords from a cached segments_content.json.
+
+    Returns None when the cache is missing, unparseable, or has no real
+    summary+keywords to copy — signaling the caller to call the LLM. Returns
+    (summary, keywords) when the cache has usable top-level content, even if
+    one of the two fields is empty (file from an earlier, partial run).
+    """
+    if not path.exists():
+        return None
+    try:
+        prior = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(prior, dict):
+        return None
+    summary = str(prior.get("summary", "")).strip()
+    raw_keywords = prior.get("keywords", [])
+    if not isinstance(raw_keywords, list):
+        raw_keywords = []
+    keywords = [str(k).strip() for k in raw_keywords if str(k).strip()]
+    if not summary and not keywords:
+        return None
+    return summary, keywords
 
 
 def _load_video_from_cache(metadata_path: Path) -> Video:

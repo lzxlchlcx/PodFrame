@@ -17,8 +17,11 @@
     .timestamp { display: inline-block; margin-bottom: 12px; color: #265/80; background: #f0f3ff; padding: 4px 8px; border-radius: 6px; text-decoration: none; font-size: 13px; }
     .section-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #646a73; margin-bottom: 6px; }
     .summary { margin: 0 0 12px; line-height: 1.6; }
-    .keywords { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
-    .keywords li { background: #f2f3f5; border-radius: 999px; padding: 4px 10px; font-size: 12px; color: #1f2329; }
+    .concept { margin: 0 0 6px; line-height: 1.6; font-weight: 600; color: #1f2329; }
+    .explanation { margin: 0 0 12px; line-height: 1.6; color: #4e5969; font-size: 14px; }
+    .global-keywords { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+    .global-keywords li { background: #e8f3ff; border-radius: 999px; padding: 4px 10px; font-size: 12px; color: #1d4ed8; }
+    .global-summary { font-size: 15px; line-height: 1.7; margin: 0; }
     .prompt-box { background: #fafbfc; border: 1px dashed #dee0e3; border-radius: 8px; padding: 10px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.5; }
   </style>
 </head>
@@ -26,6 +29,16 @@
   <header>
     <h1>{{ result.video.title }}</h1>
     <p class="meta">{{ result.video.bvid }} · {{ "%.1f"|format(result.video.duration) }}s</p>
+    {% if result.global_summary %}
+    <p class="global-summary">{{ result.global_summary }}</p>
+    {% endif %}
+    {% if result.global_keywords %}
+    <ul class="global-keywords">
+      {% for keyword in result.global_keywords %}
+      <li>{{ keyword }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
   </header>
 
   <section class="cards">
@@ -39,15 +52,13 @@
         <a class="timestamp" href="{{ segment.bilibili_jump_url }}">{{ "%.1f"|format(segment.start) }}s - {{ "%.1f"|format(segment.end) }}s</a>
         <p class="section-label">摘要</p>
         <p class="summary">{{ segment.summary }}</p>
-        <p class="section-label">关键词</p>
-        <ul class="keywords">
-          {% for keyword in segment.keywords %}
-          <li>{{ keyword }}</li>
-          {% endfor %}
-        </ul>
-        {% if segment.image_prompt %}
+        {% if segment.insights %}
+        <p class="section-label">核心概念</p>
+        <p class="concept">{{ segment.insights.concept }}</p>
+        <p class="section-label">解释</p>
+        <p class="explanation">{{ segment.insights.explanation }}</p>
         <p class="section-label">绘图 Prompt</p>
-        <div class="prompt-box">{{ segment.image_prompt.prompt }}</div>
+        <div class="prompt-box">{{ segment.insights.image_prompt.prompt }}</div>
         {% endif %}
       </div>
     </article>
