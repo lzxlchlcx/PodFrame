@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,12 +13,21 @@ _BROWSER_HEADERS = [
     "https://www.bilibili.com",
 ]
 
+_YTDLP_PROGRESS_RE = re.compile(
+    r"\[download\]\s+([\d.]+)%\s+of\s+~?([\d.]+\w+)"
+    r"(?:\s+at\s+([\d.]+\S+/s))?"
+    r"(?:\s+ETA\s+([\d:]+))?",
+)
+
 
 def download_video(
     video: Video,
     videos_dir: Path,
     cookies: str | None = None,
     quality: str = "best",
+    *,
+    progress: "rich.progress.Progress | None" = None,
+    task_id: "int | None" = None,
 ) -> Path:
     """Download the Bilibili video file used for frame extraction and return its local path.
 
@@ -46,10 +56,32 @@ def download_video(
         *_BROWSER_HEADERS,
     ]
     if cookies:
-        # yt-dlp accepts cookies as a header via --add-header; we set Cookie header
         command.extend(["--add-header", f"Cookie:{cookies}"])
     command.append(f"https://www.bilibili.com/video/{video.bvid}")
 
-    subprocess.run(command, check=True, capture_output=True, text=True)
+    proc = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if progress is not None and task_id is not None and proc.stderr is not None:
+        for line in proc.stderr:
+            m = _YTDLP_PROGRESS_RE.search(line)
+            if m:
+                pct = float(m.group(1))
+                size = m.group(2)
+                speed = m.group(3) or ""
+                eta = m.group(4) or ""
+                desc = f"[download] {size}  {speed}  ETA {eta}".strip()
+                progress.update(task_id, completed=pct, description=desc)
+
+    proc.wait()
+    if proc.returncode != 0:
+        stdout = (proc.stdout or "").read() if proc.stdout else ""
+        stderr = (proc.stderr or "").read() if proc.stderr else ""
+        raise subprocess.CalledProcessError(
+            proc.returncode, command, stdout, stderr
+        )
     return output_path
 

@@ -15,9 +15,17 @@ def generate_segment_content(
     video: Video,
     segments: list[Segment],
     provider: str = "openai",
+    *,
+    progress: "rich.progress.Progress | None" = None,
+    task_id: "int | None" = None,
 ) -> list[Segment]:
     """Fill each segment with title, summary, and (optionally) an insight."""
-    return [generate_one_segment_content(video, segment, provider=provider) for segment in segments]
+    results: list[Segment] = []
+    for i, segment in enumerate(segments):
+        results.append(generate_one_segment_content(video, segment, provider=provider))
+        if progress is not None and task_id is not None:
+            progress.update(task_id, completed=i + 1)
+    return results
 
 
 def generate_one_segment_content(video: Video, segment: Segment, provider: str = "openai") -> Segment:

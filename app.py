@@ -3,7 +3,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from podframe.pipeline import PipelineConfig, run, run_from_cache
+from podframe.pipeline import PipelineConfig, _output_dir_name, run, run_from_cache
 
 load_dotenv()
 
@@ -22,7 +22,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--browser", default=None, help="Browser to read cookies from (brave/chrome/edge/firefox/safari/chromium/opera/vivaldi/doubao/zspace)")
     parser.add_argument("--refresh-cookies", dest="refresh_cookies", action="store_true", default=True, help="Re-dump cookies from browser to --cookie-file before each run (default: on)")
     parser.add_argument("--no-refresh-cookies", dest="refresh_cookies", action="store_false", help="Skip the pre-run cookie refresh")
-    parser.add_argument("--quality", default="best", choices=["best", "low"], help="Video quality: 'best' for highest available, 'low' for minimum (saves bandwidth)")
+    parser.add_argument("--quality", default="low", choices=["best", "low"], help="Video quality: 'best' for highest available, 'low' for minimum (default)")
     return parser.parse_args()
 
 
@@ -48,7 +48,7 @@ def main() -> int:
         result = run_from_cache(args.from_cache, config)
     else:
         result = run(args.url, config)
-    output_dir = config.output_dir / result.video.bvid
+    output_dir = config.output_dir / _output_dir_name(result.video.bvid, result.video.title)
 
     print("PodFrame v0.1 completed.")
     print(f"Video: {result.video.title}")

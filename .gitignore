@@ -12,6 +12,7 @@ SESSDATA=
 data/outputs/
 data/videos/
 *.mp4
+.codegraph/
 
 # Claude user-level state (not project code)
 .claude/
@@ -30,4 +31,4 @@ openspec/
 
 # data
 data/
-docs/
+Docs/

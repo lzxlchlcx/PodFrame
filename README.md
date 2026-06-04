@@ -9,6 +9,8 @@
 - 结构化 JSON（`result.json`）
 - 自包含 HTML 看板（`index.html`，帧 base64 内联，双击即可打开）
 
+![看板示例](assets/example.png)
+
 ### 核心流程
 
 ```
@@ -41,32 +43,46 @@ brew install ffmpeg yt-dlp  # macOS
 | MiniMax | `MINIMAX_API_KEY` | `MiniMax-M3` |
 | DeepSeek | `DEEPSEEK_API_KEY` | `deepseek-v4-flash` |
 
-### 3. 配置 B 站 Cookies
+### 3. 运行
 
-字幕获取需要登录态。三种方式（任选其一）：
+B 站字幕需要登录态 cookies，通过以下任一方式提供：
 
 ```bash
-# 方式 1：手动粘贴（从浏览器 DevTools → Network → 复制 Cookie 整行）
-python app.py "<url>" --cookies "SESSDATA=xxx; buvid3=yyy; ..."
+# 方式 1：从浏览器自动读取（推荐）
+python app.py "https://www.bilibili.com/video/BVxxxx" \
+  --llm-provider deepseek \
+  --browser doubao
 
-# 方式 2：自动从浏览器读取
-python app.py "<url>" --browser doubao   # 支持 doubao/chrome/brave/edge/firefox/safari 等
+# 方式 2：手动粘贴 cookie（从浏览器 DevTools → Network → 复制 Cookie 整行）
+python app.py "https://www.bilibili.com/video/BVxxxx" \
+  --llm-provider deepseek \
+  --cookies "SESSDATA=xxx; buvid3=yyy; ..."
 
-# 方式 3：cookie 文件
-python app.py "<url>" --cookie-file cookies.txt
+# 方式 3：指定 cookie 文件
+python app.py "https://www.bilibili.com/video/BVxxxx" \
+  --llm-provider deepseek \
+  --cookie-file cookies.txt
 ```
 
-### 4. 运行
+支持的浏览器：`doubao` / `chrome` / `brave` / `edge` / `firefox` / `safari` / `chromium` / `opera` / `vivaldi` / `zspace`
+
+其他常用命令：
 
 ```bash
-# 完整运行
-python app.py "https://www.bilibili.com/video/BV1YR5E6EE9o"
+# 缓存重跑（跳过网络阶段，复用已下载的字幕和视频）
+python app.py --from-cache BVxxxx --llm-provider deepseek
 
-# 指定 LLM provider
-python app.py "https://www.bilibili.com/video/BV1YR5E6EE9o" --llm-provider deepseek
+# 调整分段窗口（仅在回退到固定窗口时生效）
+python app.py "https://www.bilibili.com/video/BVxxxx" \
+  --llm-provider deepseek \
+  --browser doubao \
+  --segment-seconds 600
 
-# 缓存重跑（跳过网络阶段，复用已下载的字幕/视频）
-python app.py --from-cache BV1YR5E6EE9o
+# 下载高清视频（默认 low，抽帧够用）
+python app.py "https://www.bilibili.com/video/BVxxxx" \
+  --llm-provider deepseek \
+  --browser doubao \
+  --quality best
 ```
 
 ### CLI 参数
@@ -77,7 +93,7 @@ python app.py --from-cache BV1YR5E6EE9o
 | `--from-cache BVID` | — | 复用缓存重跑 |
 | `--llm-provider` | `openai` | `openai` / `anthropic` / `minimax` / `deepseek` |
 | `--segment-seconds` | `90` | 固定窗口分段大小（秒） |
-| `--quality` | `best` | 视频画质：`best` / `low` |
+| `--quality` | `low` | 视频画质：`low`（默认，省带宽） / `best` |
 | `--cookies` | — | 手动 cookie 字符串 |
 | `--browser` | — | 浏览器名称，自动读取 cookie |
 | `--cookie-file` | `SESSDATA=` | cookie 文件路径 |
@@ -87,7 +103,7 @@ python app.py --from-cache BV1YR5E6EE9o
 ## 输出结构
 
 ```
-data/outputs/<bvid>/
+data/outputs/<bvid>_<title>/
 ├── index.html              # 自包含 HTML 看板
 ├── result.json             # 结构化产物
 ├── segments_plan.json      # 分段规划快照
@@ -134,11 +150,13 @@ tests/
 | [项目知识](Docs/项目知识.md) | B 站 API、Cookie 机制、yt-dlp、ffmpeg 等技术参考 |
 | [v0.2 规划](Docs/PodFrame_v0.2_层级目录结构.md) | v0.2 目录结构规划 |
 
-## 版本路线
+## TODO
 
-- **v0.1** — 本地 CLI Demo（当前版本）
-- **v0.2** — 优化看板和交互体验
-- **v0.3** — Chrome 插件侧边栏
-- **v0.4** — 接入 ASR 支持无字幕视频
-- **v0.5** — 接入真实 AI 生图
-- **v0.6** — 分享长图、网页发布、Markdown 导出
+- [ ] 接入 ASR，支持无字幕视频的语音识别
+- [ ] 优化 HTML 看板，支持多级目录导航
+- [ ] 同步本地obsidian仓库
+- [ ] 接入 AI 生图工具，生成概念配图
+- [ ] Chrome 插件侧边栏，B 站页面内一键分析
+- [ ] 分享长图、网页发布、Markdown 导出
+- [ ] 接入 Agent 功能，自动化多视频处理
+- [ ] 发布 Claude Code 插件
