@@ -1,29 +1,26 @@
 # PodFrame
 
-将 B 站长视频自动转化为带时间戳、摘要、核心概念和 AI 绘图 prompt 的视觉化看板。
+你有没有遇到过这种情况：一个 3 小时的播客，人人都说"干货很多"，但你就是没时间看完。
 
-## 当前版本：v0.1 本地 CLI Demo
+收藏了等于学了，书签落灰，遇到相关话题只能回忆"好像在哪期播客里提过"。
 
-输入一个 B 站视频链接，输出：
+**PodFrame 做的事很简单**——把一个 B 站长视频变成一份可浏览的图文看板。每段内容有标题、摘要、关键帧、核心概念，点击时间戳直接跳回原视频对应位置。
 
-- 结构化 JSON（`result.json`）
-- 自包含 HTML 看板（`index.html`，帧 base64 内联，双击即可打开）
+不再需要反复拖进度条找某个片段，也不需要看完整个视频才知道讲了什么。
 
 ![看板示例](assets/example.png)
 
-### 核心流程
+## ✨ 特性
 
-```
-B 站视频 URL
-  → 视频元信息 + 字幕
-  → 语义分段（LLM），失败回退固定窗口
-  → 关键帧抽取
-  → 每段 LLM 生成标题/摘要/核心概念/绘图 prompt
-  → 全局摘要 + 关键词
-  → result.json + index.html
-```
+- 🎬 一条命令，B 站长视频 → 图文看板
+- 🧠 LLM 语义分段，按话题自动切分
+- 📝 每段生成标题、摘要、核心概念、AI 绘图 prompt
+- 🖼️ 自动抽取关键帧，HTML 自包含无需外部资源
+- ⏱️ 实时进度条，视频下载显示预估剩余时间
+- 🔄 支持 4 种 LLM 提供方（DeepSeek / OpenAI / Anthropic / MiniMax）
+- 🍪 自动读取浏览器 Cookie，支持豆包/Chrome/Edge/Firefox 等
 
-## 快速开始
+## 🚀 快速开始
 
 ### 1. 安装依赖
 
@@ -100,7 +97,7 @@ python app.py "https://www.bilibili.com/video/BVxxxx" \
 | `--output-dir` | `data/outputs` | 输出根目录 |
 | `--videos-dir` | `data/videos` | 视频下载目录 |
 
-## 输出结构
+## 📂 输出结构
 
 ```
 data/outputs/<bvid>_<title>/
@@ -112,51 +109,38 @@ data/outputs/<bvid>_<title>/
 └── raw/                    # 原始数据（metadata + subtitle + transcript）
 ```
 
-## 项目结构
-
-```
-app.py                         # CLI 入口
-podframe/
-  pipeline.py                  # 流程编排（run / run_from_cache）
-  schema.py                    # 数据结构定义
-  bilibili.py                  # B 站视频元信息解析
-  subtitle.py                  # 字幕获取（yt-dlp + cookie 管理）
-  downloader.py                # 视频下载
-  segmenter.py                 # 固定窗口分段
-  frame_extractor.py           # 关键帧抽取
-  prompt_generator.py          # LLM 内容生成（段级 + 全局 + 语义分段）
-  renderer.py                  # HTML 渲染（base64 内联）
-  storage.py                   # 文件存储管理
-templates/
-  board.html.j2                # 看板 HTML 模板
-tests/
-  test_core.py                 # 单元测试
-```
-
-## 技术栈
-
-- **Python 3** + Pydantic（数据模型）
-- **yt-dlp**（视频信息 + 字幕 + 视频下载）
-- **ffmpeg**（关键帧抽取）
-- **Jinja2**（HTML 渲染）
-- **OpenAI / Anthropic / DeepSeek SDK**（LLM 调用）
-
-## 文档
+## 📄 文档
 
 | 文档 | 说明 |
 |---|---|
 | [产品 Spec](Docs/PodFrame_v0.1_产品Spec.md) | 产品定义、数据结构、模块规格、验收清单 |
 | [运行指南](Docs/PodFrame_v0.1_运行指南.md) | 端到端流程、步骤详解、故障定位 |
 | [项目知识](Docs/项目知识.md) | B 站 API、Cookie 机制、yt-dlp、ffmpeg 等技术参考 |
-| [v0.2 规划](Docs/PodFrame_v0.2_层级目录结构.md) | v0.2 目录结构规划 |
 
-## TODO
+## 📋 TODO
 
 - [ ] 接入 ASR，支持无字幕视频的语音识别
 - [ ] 优化 HTML 看板，支持多级目录导航
-- [ ] 同步本地obsidian仓库
+- [ ] 同步本地 Obsidian 仓库
 - [ ] 接入 AI 生图工具，生成概念配图
 - [ ] Chrome 插件侧边栏，B 站页面内一键分析
 - [ ] 分享长图、网页发布、Markdown 导出
 - [ ] 接入 Agent 功能，自动化多视频处理
 - [ ] 发布 Claude Code 插件
+
+## 📌 引用
+
+如果这个项目对你有帮助，欢迎 Star 或引用：
+
+```bibtex
+@misc{podframe,
+  title={PodFrame},
+  author={莲子心},
+  year={2026},
+  url={https://github.com/lzxlchlcx/PodFrame}
+}
+```
+
+## 📜 License
+
+[MIT](LICENSE)
