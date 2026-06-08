@@ -32,3 +32,5 @@ openspec/
 # data
 data/
 Docs/
+*.typ
+*.pdf

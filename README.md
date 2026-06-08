@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="assets/podframe.png" alt="PodFrame Logo" width="180" />
+</div>
+
 # PodFrame
 
 你有没有遇到过这种情况：一个 3 小时的播客，人人都说"干货很多"，但你就是没时间看完。
@@ -8,7 +12,16 @@
 
 不再需要反复拖进度条找某个片段，也不需要看完整个视频才知道讲了什么。
 
-![看板示例](assets/example.png)
+<img src="assets/example.png" alt="看板示例" style="border: 1px solid #d0d7de; border-radius: 6px;" />
+
+更多示例：
+
+<img src="assets/example2.png" alt="访谈类视频看板" style="border: 1px solid #d0d7de; border-radius: 6px;" />
+<img src="assets/example3.png" alt="技术分享类视频看板" style="border: 1px solid #d0d7de; border-radius: 6px;" />
+
+**每一段都包含**标题、时间戳、摘要、关键帧、核心概念解读与 AI 绘图 prompt：
+
+<img src="assets/concept.jpg" alt="核心概念卡" style="border: 1px solid #d0d7de; border-radius: 6px;" />
 
 ## ✨ 特性
 
